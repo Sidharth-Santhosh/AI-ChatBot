@@ -3,6 +3,7 @@ import { useAuth } from '../context/AuthContext';
 import { sendChatMessage } from '../services/chatService';
 import { processImageFile, readTextAttachment } from '../utils/fileHelpers';
 import CameraModal from './CameraModal';
+import LeoLogo from './LeoLogo';
 import Message from './Message';
 import Navbar from './Navbar';
 import Sidebar from './Sidebar';
@@ -523,10 +524,8 @@ export default function Chat({ theme, onToggleTheme }) {
         >
           {activeChat?.messages.length === 0 ? (
             <div className="empty-state">
-              <div className="leo-badge leo-badge-lg" aria-hidden="true">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M12 3l1.9 4.7L18.6 9.6l-4.7 1.9L12 16.2l-1.9-4.7L5.4 9.6l4.7-1.9L12 3z" />
-                </svg>
+              <div className="empty-logo-wrap">
+                <LeoLogo variant="full" className="leo-logo-hero" />
               </div>
               <h2>What can I help you with today?</h2>
               <p>Ask anything. Explore ideas. Get things done.</p>

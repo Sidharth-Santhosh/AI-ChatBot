@@ -1,3 +1,5 @@
+import LeoLogo from './LeoLogo';
+
 export default function Navbar({
   chatTitle,
   hasMessages,
@@ -24,6 +26,7 @@ export default function Navbar({
         </button>
 
         <div className="navbar-brand-group">
+          <LeoLogo variant="icon" className="leo-logo-navbar" />
           <span className="navbar-brand-text">LEO AI</span>
           <span className="model-badge">Groq</span>
         </div>

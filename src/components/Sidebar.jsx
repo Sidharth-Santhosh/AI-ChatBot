@@ -1,3 +1,5 @@
+import LeoLogo from './LeoLogo';
+
 export default function Sidebar({
   chats,
   activeChatId,
@@ -19,12 +21,7 @@ export default function Sidebar({
       <aside className={`sidebar ${isOpen ? 'sidebar-open' : ''}`} aria-label="Chat sidebar">
         <div className="sidebar-top">
           <div className="sidebar-brand">
-            <div className="leo-badge leo-badge-sm" aria-hidden="true">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M12 3l1.9 4.7L18.6 9.6l-4.7 1.9L12 16.2l-1.9-4.7L5.4 9.6l4.7-1.9L12 3z" />
-              </svg>
-            </div>
-            <span>LEO AI</span>
+            <LeoLogo variant="full" className="leo-logo-sidebar" />
           </div>
 
           <button
