@@ -479,30 +479,42 @@ textarea {
   color: var(--text-muted);
 }
 
+.chat-list-row {
+  display: flex;
+  align-items: center;
+  border-radius: 8px;
+  transition: background-color 0.15s ease;
+}
+
+.chat-list-row:hover {
+  background-color: var(--bg-hover);
+}
+
+.chat-list-row.active {
+  background-color: var(--bg-muted);
+}
+
 .chat-list-item {
   display: flex;
   align-items: center;
   gap: 0.55rem;
-  width: 100%;
-  padding: 0.55rem 0.65rem;
-  border-radius: 8px;
+  flex: 1;
+  min-width: 0;
+  padding: 0.55rem 0.45rem 0.55rem 0.65rem;
   border: none;
   background: transparent;
   color: var(--text-secondary);
   font-size: 0.84rem;
   text-align: left;
   cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
-.chat-list-item:hover {
-  background-color: var(--bg-hover);
+.chat-list-row:hover .chat-list-item,
+.chat-list-row.active .chat-list-item {
   color: var(--text-primary);
 }
 
-.chat-list-item.active {
-  background-color: var(--bg-muted);
-  color: var(--text-primary);
+.chat-list-row.active .chat-list-item {
   font-weight: 500;
 }
 
@@ -510,6 +522,30 @@ textarea {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.chat-delete-btn {
+  opacity: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 1rem;
+  line-height: 1;
+  padding: 0.25rem 0.45rem;
+  margin-right: 0.2rem;
+  border-radius: 5px;
+  cursor: pointer;
+  transition: opacity 0.15s ease, color 0.15s ease;
+}
+
+.chat-list-row:hover .chat-delete-btn,
+.chat-list-row.active .chat-delete-btn,
+.chat-delete-btn:focus-visible {
+  opacity: 1;
+}
+
+.chat-delete-btn:hover {
+  color: var(--danger-text);
 }
 
 .sidebar-profile {

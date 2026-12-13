@@ -4,6 +4,7 @@ export default function Sidebar({
   chats,
   activeChatId,
   onSelectChat,
+  onDeleteChat,
   onNewChat,
   user,
   userInitials,
@@ -89,33 +90,46 @@ export default function Sidebar({
           />
         </div>
 
-        <div className="sidebar-section-label">Today</div>
+        <div className="sidebar-section-label">Recent Chats</div>
 
         <nav className="chat-list" aria-label="Session chat history">
           {filteredChats.length === 0 ? (
             <p className="chat-list-empty">No matching conversations</p>
           ) : (
             filteredChats.map((chat) => (
-              <button
+              <div
                 key={chat.id}
-                type="button"
-                onClick={() => onSelectChat(chat.id)}
-                className={`chat-list-item ${chat.id === activeChatId ? 'active' : ''}`}
-                title={chat.title}
+                className={`chat-list-row ${chat.id === activeChatId ? 'active' : ''}`}
               >
-                <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  aria-hidden="true"
+                <button
+                  type="button"
+                  onClick={() => onSelectChat(chat.id)}
+                  className="chat-list-item"
+                  title={chat.title}
                 >
-                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                </svg>
-                <span className="chat-list-title">{chat.title}</span>
-              </button>
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    aria-hidden="true"
+                  >
+                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                  </svg>
+                  <span className="chat-list-title">{chat.title}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onDeleteChat(chat.id)}
+                  className="chat-delete-btn"
+                  title="Delete conversation"
+                  aria-label={`Delete ${chat.title}`}
+                >
+                  ×
+                </button>
+              </div>
             ))
           )}
         </nav>

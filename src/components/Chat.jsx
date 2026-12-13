@@ -65,6 +65,34 @@ function createNewChat() {
   };
 }
 
+function getChatStorageKey(uid) {
+  return uid ? `leo-chats-${uid}` : null;
+}
+
+function loadUserChats(uid) {
+  const key = getChatStorageKey(uid);
+  if (!key) return [createNewChat()];
+
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return [createNewChat()];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      return [createNewChat()];
+    }
+    const valid = parsed.filter(
+      (c) =>
+        c &&
+        typeof c.id === 'string' &&
+        typeof c.title === 'string' &&
+        Array.isArray(c.messages)
+    );
+    return valid.length > 0 ? valid : [createNewChat()];
+  } catch {
+    return [createNewChat()];
+  }
+}
+
 function getUserInitials(user) {
   const name = user?.displayName?.trim();
   if (name) {
@@ -81,7 +109,7 @@ function getUserInitials(user) {
 export default function Chat({ theme, onToggleTheme }) {
   const { user, logout, getIdToken } = useAuth();
 
-  const [chats, setChats] = useState(() => [createNewChat()]);
+  const [chats, setChats] = useState(() => loadUserChats(user?.uid));
   const [activeChatId, setActiveChatId] = useState(() => chats[0].id);
   const [input, setInput] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
@@ -93,6 +121,16 @@ export default function Chat({ theme, onToggleTheme }) {
 
   const activeChat = chats.find((chat) => chat.id === activeChatId) || chats[0];
   const userInitials = getUserInitials(user);
+
+  useEffect(() => {
+    const key = getChatStorageKey(user?.uid);
+    if (!key) return;
+    try {
+      localStorage.setItem(key, JSON.stringify(chats.slice(0, 30)));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [chats, user?.uid]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -115,6 +153,23 @@ export default function Chat({ theme, onToggleTheme }) {
     setActiveChatId(chatId);
     setError('');
     setSidebarOpen(false);
+  }
+
+  function handleDeleteChat(chatId) {
+    if (isGenerating) return;
+    setError('');
+    setChats((prev) => {
+      const remaining = prev.filter((chat) => chat.id !== chatId);
+      if (remaining.length === 0) {
+        const fresh = createNewChat();
+        setActiveChatId(fresh.id);
+        return [fresh];
+      }
+      if (activeChatId === chatId) {
+        setActiveChatId(remaining[0].id);
+      }
+      return remaining;
+    });
   }
 
   function handleClearChat() {
@@ -249,6 +304,7 @@ export default function Chat({ theme, onToggleTheme }) {
         chats={chats}
         activeChatId={activeChat?.id}
         onSelectChat={handleSelectChat}
+        onDeleteChat={handleDeleteChat}
         onNewChat={handleNewChat}
         user={user}
         userInitials={userInitials}
