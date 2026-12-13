@@ -126,8 +126,11 @@ export default function Chat({ theme, onToggleTheme }) {
   const [pendingImage, setPendingImage] = useState(null);
   const [pendingFile, setPendingFile] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
 
+  const messagesContainerRef = useRef(null);
   const messagesEndRef = useRef(null);
+  const showScrollBottomRef = useRef(false);
   const textareaRef = useRef(null);
   const abortControllerRef = useRef(null);
   const imageInputRef = useRef(null);
@@ -175,8 +178,24 @@ export default function Chat({ theme, onToggleTheme }) {
   }, [activeChat?.messages.length, isGenerating]);
 
   const scrollToBottom = useCallback(() => {
+    if (showScrollBottomRef.current) return;
     messagesEndRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' });
   }, []);
+
+  function handleMessagesScroll() {
+    const el = messagesContainerRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const shouldShow = distanceFromBottom > 120 && (activeChat?.messages.length || 0) > 0;
+    showScrollBottomRef.current = shouldShow;
+    setShowScrollBottom(shouldShow);
+  }
+
+  function handleScrollToBottomClick() {
+    showScrollBottomRef.current = false;
+    setShowScrollBottom(false);
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }
 
   function handleNewChat() {
     setError('');
@@ -496,7 +515,12 @@ export default function Chat({ theme, onToggleTheme }) {
           onToggleTheme={onToggleTheme}
         />
 
-        <main className="chat-messages" aria-live="polite">
+        <main
+          ref={messagesContainerRef}
+          className="chat-messages"
+          onScroll={handleMessagesScroll}
+          aria-live="polite"
+        >
           {activeChat?.messages.length === 0 ? (
             <div className="empty-state">
               <div className="leo-badge leo-badge-lg" aria-hidden="true">
@@ -564,6 +588,21 @@ export default function Chat({ theme, onToggleTheme }) {
         </main>
 
         <footer className="chat-composer-wrapper">
+          {showScrollBottom && activeChat?.messages.length > 0 && (
+            <button
+              type="button"
+              className="scroll-bottom-btn"
+              onClick={handleScrollToBottomClick}
+              aria-label="Scroll to bottom"
+              title="Scroll to bottom"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                <line x1="12" y1="5" x2="12" y2="19" />
+                <polyline points="19 12 12 19 5 12" />
+              </svg>
+            </button>
+          )}
+
           {error && (
             <div className="chat-error-banner" role="alert">
               <span>{error}</span>
