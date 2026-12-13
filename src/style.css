@@ -440,30 +440,6 @@ textarea {
   color: var(--text-secondary);
 }
 
-.sidebar-search {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.48rem 0.7rem;
-  border-radius: 9px;
-  border: 1px solid var(--border-color);
-  background-color: var(--bg-input);
-  color: var(--text-muted);
-}
-
-.sidebar-search input {
-  width: 100%;
-  border: none;
-  background: transparent;
-  color: var(--text-primary);
-  font-size: 0.82rem;
-  outline: none;
-}
-
-.sidebar-search input::placeholder {
-  color: var(--text-muted);
-}
-
 .sidebar-section-label {
   font-size: 0.72rem;
   font-weight: 600;
@@ -605,36 +581,27 @@ textarea {
   white-space: nowrap;
 }
 
-.sidebar-footer-actions {
+.logout-box-btn {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.4rem;
-}
-
-.footer-action-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0.42rem 0.6rem;
-  border-radius: 8px;
-  border: none;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 0.8rem;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease;
-}
-
-.footer-action-btn:hover {
-  background-color: var(--bg-hover);
-  color: var(--text-primary);
-}
-
-.logout-action:hover {
-  color: var(--danger-text);
+  justify-content: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.56rem 0.75rem;
+  border-radius: 10px;
+  border: 1px solid var(--danger-border);
   background-color: var(--danger-bg);
+  color: var(--danger-text);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+
+.logout-box-btn:hover {
+  background-color: #dc2626;
+  border-color: #dc2626;
+  color: #ffffff;
 }
 
 /* ==========================================
@@ -1566,8 +1533,7 @@ textarea {
     display: inline-flex;
   }
 
-  .navbar-chat-title,
-  .navbar-theme-btn {
+  .navbar-chat-title {
     display: none;
   }
 

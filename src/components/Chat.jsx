@@ -481,8 +481,6 @@ export default function Chat({ theme, onToggleTheme }) {
         user={user}
         userInitials={userInitials}
         onLogout={logout}
-        theme={theme}
-        onToggleTheme={onToggleTheme}
         isOpen={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
       />
