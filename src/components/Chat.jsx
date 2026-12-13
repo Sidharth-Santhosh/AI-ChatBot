@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { sendChatMessage } from '../services/chatService';
+import { processImageFile, readTextAttachment } from '../utils/fileHelpers';
+import CameraModal from './CameraModal';
 import Message from './Message';
 import Navbar from './Navbar';
 import Sidebar from './Sidebar';
@@ -85,9 +87,11 @@ function loadUserChats(uid) {
         c &&
         typeof c.id === 'string' &&
         typeof c.title === 'string' &&
-        Array.isArray(c.messages)
+        Array.isArray(c.messages) &&
+        c.messages.length > 0
     );
-    return valid.length > 0 ? valid : [createNewChat()];
+    // Always open on a fresh New Chat while preserving previous chats in the sidebar
+    return [createNewChat(), ...valid];
   } catch {
     return [createNewChat()];
   }
@@ -114,22 +118,55 @@ export default function Chat({ theme, onToggleTheme }) {
   const [input, setInput] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
   const [typingMessageId, setTypingMessageId] = useState(null);
+  const [forceStopId, setForceStopId] = useState(null);
   const [error, setError] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [attachMenuOpen, setAttachMenuOpen] = useState(false);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [pendingImage, setPendingImage] = useState(null);
+  const [pendingFile, setPendingFile] = useState(null);
+  const [isDragging, setIsDragging] = useState(false);
 
   const messagesEndRef = useRef(null);
   const textareaRef = useRef(null);
+  const abortControllerRef = useRef(null);
+  const imageInputRef = useRef(null);
+  const fileInputRef = useRef(null);
+  const attachMenuRef = useRef(null);
 
   const activeChat = chats.find((chat) => chat.id === activeChatId) || chats[0];
   const userInitials = getUserInitials(user);
+  const isBusy = isGenerating || Boolean(typingMessageId);
+
+  useEffect(() => {
+    function handleOutsideClick(e) {
+      if (attachMenuRef.current && !attachMenuRef.current.contains(e.target)) {
+        setAttachMenuOpen(false);
+      }
+    }
+    if (attachMenuOpen) {
+      document.addEventListener('mousedown', handleOutsideClick);
+      return () => document.removeEventListener('mousedown', handleOutsideClick);
+    }
+  }, [attachMenuOpen]);
 
   useEffect(() => {
     const key = getChatStorageKey(user?.uid);
     if (!key) return;
+    const nonEmptyChats = chats.filter((chat) => chat.messages.length > 0).slice(0, 30);
     try {
-      localStorage.setItem(key, JSON.stringify(chats.slice(0, 30)));
+      localStorage.setItem(key, JSON.stringify(nonEmptyChats));
     } catch {
-      // Ignore storage quota errors
+      // Fallback: strip older image data URLs if localStorage quota is exceeded
+      try {
+        const textOnlyChats = nonEmptyChats.map((chat) => ({
+          ...chat,
+          messages: chat.messages.map((m) => ({ ...m, image: undefined })),
+        }));
+        localStorage.setItem(key, JSON.stringify(textOnlyChats));
+      } catch {
+        // Ignore if storage is disabled
+      }
     }
   }, [chats, user?.uid]);
 
@@ -163,7 +200,7 @@ export default function Chat({ theme, onToggleTheme }) {
   }
 
   function handleDeleteChat(chatId) {
-    if (isGenerating) return;
+    if (isBusy) return;
     setError('');
     setChats((prev) => {
       const remaining = prev.filter((chat) => chat.id !== chatId);
@@ -180,7 +217,7 @@ export default function Chat({ theme, onToggleTheme }) {
   }
 
   function handleClearChat() {
-    if (!activeChat || isGenerating) return;
+    if (!activeChat || isBusy) return;
     setError('');
     setTypingMessageId(null);
     setChats((prev) =>
@@ -190,8 +227,40 @@ export default function Chat({ theme, onToggleTheme }) {
     );
   }
 
+  function handleTypingComplete(msgId, stoppedContent) {
+    setTypingMessageId((curr) => (curr === msgId ? null : curr));
+    setForceStopId((curr) => (curr === msgId ? null : curr));
+
+    if (typeof stoppedContent === 'string') {
+      setChats((prev) =>
+        prev.map((chat) => ({
+          ...chat,
+          messages: chat.messages.map((m) =>
+            m.id === msgId ? { ...m, content: stoppedContent } : m
+          ),
+        }))
+      );
+    }
+  }
+
+  function handleStopGeneration() {
+    if (isGenerating) {
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
+      setIsGenerating(false);
+    }
+    if (typingMessageId) {
+      setForceStopId(typingMessageId);
+    }
+  }
+
   async function submitConversation(conversationToSend, targetChatId) {
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     setIsGenerating(true);
+    setForceStopId(null);
     setError('');
 
     try {
@@ -199,6 +268,7 @@ export default function Chat({ theme, onToggleTheme }) {
       const reply = await sendChatMessage({
         messages: conversationToSend,
         idToken,
+        signal: controller.signal,
       });
 
       const assistantMessage = {
@@ -216,29 +286,92 @@ export default function Chat({ theme, onToggleTheme }) {
         )
       );
     } catch (err) {
-      setError(err.message || 'Failed to get a response. Please try again.');
+      if (err?.name !== 'AbortError') {
+        setError(err.message || 'Failed to get a response. Please try again.');
+      }
     } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
       setIsGenerating(false);
     }
   }
 
+  async function handleImagePicked(file) {
+    if (!file) return;
+    setError('');
+    try {
+      const processed = await processImageFile(file);
+      setPendingImage(processed);
+    } catch (err) {
+      setError(err.message || 'Could not process image.');
+    }
+  }
+
+  async function handleTextFilePicked(file) {
+    if (!file) return;
+    setError('');
+    try {
+      const attached = await readTextAttachment(file);
+      setPendingFile(attached);
+    } catch (err) {
+      setError(err.message || 'Could not read attached file.');
+    }
+  }
+
+  function handleComposerPaste(e) {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (const item of items) {
+      if (item.type.startsWith('image/')) {
+        e.preventDefault();
+        const file = item.getAsFile();
+        handleImagePicked(file);
+        return;
+      }
+    }
+  }
+
+  function handleComposerDrop(e) {
+    e.preventDefault();
+    setIsDragging(false);
+    const file = e.dataTransfer?.files?.[0];
+    if (!file) return;
+    if (file.type.startsWith('image/')) {
+      handleImagePicked(file);
+    } else {
+      handleTextFilePicked(file);
+    }
+  }
+
   async function handleSend(promptText) {
-    const text = (typeof promptText === 'string' ? promptText : input).trim();
-    if (!text || isGenerating || !activeChat) return;
+    const isStarter = typeof promptText === 'string';
+    const text = (isStarter ? promptText : input).trim();
+    const imageToSend = isStarter ? null : pendingImage;
+    const fileToSend = isStarter ? null : pendingFile;
+
+    if ((!text && !imageToSend && !fileToSend) || isBusy || !activeChat) return;
 
     const userMessage = {
       id: `${Date.now()}-user`,
       role: 'user',
       content: text,
+      ...(imageToSend ? { image: imageToSend.dataUrl, imageName: imageToSend.name } : {}),
+      ...(fileToSend ? { file: fileToSend } : {}),
     };
+
+    const fallbackTitle = imageToSend
+      ? imageToSend.name || 'Image analysis'
+      : fileToSend?.name || 'New Chat';
+    const titleSource = text || fallbackTitle;
 
     const targetChatId = activeChat.id;
     const updatedMessages = [...activeChat.messages, userMessage];
     const nextTitle =
       activeChat.messages.length === 0
-        ? text.length > 34
-          ? `${text.slice(0, 34)}...`
-          : text
+        ? titleSource.length > 34
+          ? `${titleSource.slice(0, 34)}...`
+          : titleSource
         : activeChat.title;
 
     setChats((prev) =>
@@ -249,8 +382,10 @@ export default function Chat({ theme, onToggleTheme }) {
       )
     );
 
-    if (typeof promptText !== 'string') {
+    if (!isStarter) {
       setInput('');
+      setPendingImage(null);
+      setPendingFile(null);
       if (textareaRef.current) {
         textareaRef.current.style.height = 'auto';
       }
@@ -260,7 +395,7 @@ export default function Chat({ theme, onToggleTheme }) {
   }
 
   async function handleRegenerate() {
-    if (!activeChat || activeChat.messages.length === 0 || isGenerating) return;
+    if (!activeChat || activeChat.messages.length === 0 || isBusy) return;
 
     // Remove the trailing assistant reply so we resend the same user prompt cleanly
     const msgs = activeChat.messages;
@@ -278,8 +413,36 @@ export default function Chat({ theme, onToggleTheme }) {
     await submitConversation(trimmedConversation, targetChatId);
   }
 
+  async function handleEditMessage(messageIndex, newContent) {
+    if (!activeChat || isBusy) return;
+    const trimmed = newContent.trim();
+    if (!trimmed) return;
+
+    const targetChatId = activeChat.id;
+    const updatedMessages = [
+      ...activeChat.messages.slice(0, messageIndex),
+      { ...activeChat.messages[messageIndex], content: trimmed },
+    ];
+    const nextTitle =
+      messageIndex === 0
+        ? trimmed.length > 34
+          ? `${trimmed.slice(0, 34)}...`
+          : trimmed
+        : activeChat.title;
+
+    setChats((prev) =>
+      prev.map((chat) =>
+        chat.id === targetChatId
+          ? { ...chat, title: nextTitle, messages: updatedMessages }
+          : chat
+      )
+    );
+
+    await submitConversation(updatedMessages, targetChatId);
+  }
+
   function handleRetry() {
-    if (!activeChat || activeChat.messages.length === 0 || isGenerating) return;
+    if (!activeChat || activeChat.messages.length === 0 || isBusy) return;
     const lastMessage = activeChat.messages[activeChat.messages.length - 1];
     if (lastMessage.role !== 'user') return;
     submitConversation(activeChat.messages, activeChat.id);
@@ -371,25 +534,21 @@ export default function Chat({ theme, onToggleTheme }) {
                 <Message
                   key={msg.id}
                   message={msg}
-                  userInitials={userInitials}
                   isLastAssistant={index === lastAssistantIndex}
                   isTyping={msg.id === typingMessageId}
+                  forceStop={msg.id === forceStopId}
                   onTypingProgress={scrollToBottom}
-                  onTypingComplete={() =>
-                    setTypingMessageId((curr) => (curr === msg.id ? null : curr))
+                  onTypingComplete={(stoppedContent) =>
+                    handleTypingComplete(msg.id, stoppedContent)
                   }
                   onRegenerate={handleRegenerate}
-                  disabled={isGenerating || Boolean(typingMessageId)}
+                  onEdit={(newContent) => handleEditMessage(index, newContent)}
+                  disabled={isBusy}
                 />
               ))}
 
               {isGenerating && (
                 <div className="message-row message-assistant">
-                  <div className="message-avatar avatar-assistant" aria-hidden="true">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <path d="M12 3l1.9 4.7L18.6 9.6l-4.7 1.9L12 16.2l-1.9-4.7L5.4 9.6l4.7-1.9L12 3z" />
-                    </svg>
-                  </div>
                   <div className="message-body">
                     <div className="thinking-pill" aria-label="LEO is thinking">
                       <span className="typing-dot" />
@@ -423,39 +582,192 @@ export default function Chat({ theme, onToggleTheme }) {
             </div>
           )}
 
+          {(pendingImage || pendingFile) && (
+            <div className="attachment-preview-bar">
+              {pendingImage && (
+                <div className="attachment-thumb-chip">
+                  <img src={pendingImage.dataUrl} alt={pendingImage.name} />
+                  <button
+                    type="button"
+                    className="attachment-remove-btn"
+                    onClick={() => setPendingImage(null)}
+                    aria-label="Remove image"
+                  >
+                    ×
+                  </button>
+                </div>
+              )}
+
+              {pendingFile && (
+                <div className="attachment-file-chip">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                    <polyline points="14 2 14 8 20 8" />
+                  </svg>
+                  <span className="attachment-file-name">{pendingFile.name}</span>
+                  <button
+                    type="button"
+                    className="attachment-file-remove"
+                    onClick={() => setPendingFile(null)}
+                    aria-label="Remove file"
+                  >
+                    ×
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          <input
+            ref={imageInputRef}
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={(e) => {
+              handleImagePicked(e.target.files?.[0]);
+              e.target.value = '';
+            }}
+          />
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".txt,.md,.js,.jsx,.ts,.tsx,.py,.json,.html,.css,.csv,.java,.c,.cpp"
+            hidden
+            onChange={(e) => {
+              handleTextFilePicked(e.target.files?.[0]);
+              e.target.value = '';
+            }}
+          />
+
           <form
-            className="chat-composer"
+            className={`chat-composer ${isDragging ? 'composer-dragging' : ''}`}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDragging(true);
+            }}
+            onDragLeave={() => setIsDragging(false)}
+            onDrop={handleComposerDrop}
             onSubmit={(e) => {
               e.preventDefault();
               handleSend();
             }}
           >
+            <div className="attach-menu-wrap" ref={attachMenuRef}>
+              <button
+                type="button"
+                className="attach-trigger-btn"
+                onClick={() => setAttachMenuOpen((open) => !open)}
+                disabled={isBusy}
+                aria-label="Attach image, camera, or file"
+                title="Add image, camera, or file"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <line x1="12" y1="5" x2="12" y2="19" />
+                  <line x1="5" y1="12" x2="19" y2="12" />
+                </svg>
+              </button>
+
+              {attachMenuOpen && (
+                <div className="attach-popover" role="menu">
+                  <button
+                    type="button"
+                    className="attach-menu-item"
+                    role="menuitem"
+                    onClick={() => {
+                      setAttachMenuOpen(false);
+                      imageInputRef.current?.click();
+                    }}
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <rect x="3" y="3" width="18" height="18" rx="2" />
+                      <circle cx="8.5" cy="8.5" r="1.5" />
+                      <polyline points="21 15 16 10 5 21" />
+                    </svg>
+                    <span>Upload Image</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="attach-menu-item"
+                    role="menuitem"
+                    onClick={() => {
+                      setAttachMenuOpen(false);
+                      setCameraOpen(true);
+                    }}
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                      <circle cx="12" cy="13" r="4" />
+                    </svg>
+                    <span>Take Photo (Camera)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="attach-menu-item"
+                    role="menuitem"
+                    onClick={() => {
+                      setAttachMenuOpen(false);
+                      fileInputRef.current?.click();
+                    }}
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                      <polyline points="14 2 14 8 20 8" />
+                    </svg>
+                    <span>Attach Code / Text File</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
             <textarea
               ref={textareaRef}
               rows={1}
               value={input}
               onChange={handleInputChange}
               onKeyDown={handleKeyDown}
+              onPaste={handleComposerPaste}
               placeholder="Message LEO AI..."
               aria-label="Message input"
-              disabled={isGenerating}
             />
-            <button
-              type="submit"
-              className="send-btn"
-              disabled={!input.trim() || isGenerating}
-              aria-label="Send message"
-            >
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                <line x1="12" y1="19" x2="12" y2="5" />
-                <polyline points="5 12 12 5 19 12" />
-              </svg>
-            </button>
+            {isBusy ? (
+              <button
+                type="button"
+                className="send-btn stop-btn"
+                onClick={handleStopGeneration}
+                aria-label="Stop generating"
+                title="Stop generating"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                  <rect x="5" y="5" width="14" height="14" rx="2" />
+                </svg>
+              </button>
+            ) : (
+              <button
+                type="submit"
+                className="send-btn"
+                disabled={!input.trim() && !pendingImage && !pendingFile}
+                aria-label="Send message"
+              >
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                  <line x1="12" y1="19" x2="12" y2="5" />
+                  <polyline points="5 12 12 5 19 12" />
+                </svg>
+              </button>
+            )}
           </form>
 
           <p className="composer-hint">AI can make mistakes. Verify important information.</p>
         </footer>
       </div>
+
+      {cameraOpen && (
+        <CameraModal
+          onCapture={(captured) => setPendingImage(captured)}
+          onClose={() => setCameraOpen(false)}
+        />
+      )}
     </div>
   );
 }

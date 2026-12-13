@@ -49,10 +49,96 @@ function CodeBlock({ language, code }) {
 }
 
 /**
- * Safely renders fenced code blocks (```...```), **bold**, and `inline code`
+ * Renders markdown-style headings, lists, and paragraphs cleanly in React JSX
  * without using dangerouslySetInnerHTML.
  */
-function FormattedContent({ content }) {
+function renderMarkdownBlock(text, keyPrefix) {
+  const lines = text.split('\n');
+  const elements = [];
+  let listType = null; // 'ul' | 'ol'
+  let listItems = [];
+
+  function flushList(idx) {
+    if (listItems.length === 0) return;
+    const Tag = listType === 'ol' ? 'ol' : 'ul';
+    elements.push(
+      <Tag key={`${keyPrefix}-list-${idx}`} className="md-list">
+        {listItems}
+      </Tag>
+    );
+    listItems = [];
+    listType = null;
+  }
+
+  lines.forEach((line, idx) => {
+    const trimmed = line.trim();
+
+    if (!trimmed) {
+      flushList(idx);
+      return;
+    }
+
+    const headingMatch = trimmed.match(/^(#{1,3})\s+(.*)$/);
+    if (headingMatch) {
+      flushList(idx);
+      const level = headingMatch[1].length;
+      const cls = level <= 2 ? 'md-heading' : 'md-subheading';
+      elements.push(
+        <div key={`${keyPrefix}-h-${idx}`} className={cls}>
+          {renderInlineFormatting(headingMatch[2], `${keyPrefix}-hi-${idx}`)}
+        </div>
+      );
+      return;
+    }
+
+    const ulMatch = trimmed.match(/^[-*]\s+(.*)$/);
+    if (ulMatch) {
+      if (listType !== 'ul') {
+        flushList(idx);
+        listType = 'ul';
+      }
+      listItems.push(
+        <li key={`${keyPrefix}-li-${idx}`}>
+          {renderInlineFormatting(ulMatch[1], `${keyPrefix}-uli-${idx}`)}
+        </li>
+      );
+      return;
+    }
+
+    const olMatch = trimmed.match(/^\d+\.\s+(.*)$/);
+    if (olMatch) {
+      if (listType !== 'ol') {
+        flushList(idx);
+        listType = 'ol';
+      }
+      listItems.push(
+        <li key={`${keyPrefix}-li-${idx}`}>
+          {renderInlineFormatting(olMatch[1], `${keyPrefix}-oli-${idx}`)}
+        </li>
+      );
+      return;
+    }
+
+    flushList(idx);
+    elements.push(
+      <p key={`${keyPrefix}-p-${idx}`} className="md-paragraph">
+        {renderInlineFormatting(line, `${keyPrefix}-pi-${idx}`)}
+      </p>
+    );
+  });
+
+  flushList('end');
+  return elements;
+}
+
+/**
+ * Safely renders fenced code blocks (```...```), headings, lists, **bold**, and `inline code`.
+ */
+function FormattedContent({ content, isUser }) {
+  if (isUser) {
+    return <div className="message-text">{content}</div>;
+  }
+
   const segments = content.split(/(```[\s\S]*?```)/g);
 
   return segments.map((segment, index) => {
@@ -67,11 +153,11 @@ function FormattedContent({ content }) {
       return <CodeBlock key={`code-${index}`} language={language} code={code} />;
     }
 
-    if (!segment) return null;
+    if (!segment.trim()) return null;
 
     return (
-      <div key={`para-${index}`} className="message-text">
-        {renderInlineFormatting(segment, `seg-${index}`)}
+      <div key={`md-${index}`} className="md-block">
+        {renderMarkdownBlock(segment, `seg-${index}`)}
       </div>
     );
   });
@@ -79,18 +165,22 @@ function FormattedContent({ content }) {
 
 export default function Message({
   message,
-  userInitials,
   isLastAssistant,
   isTyping,
+  forceStop,
   onTypingProgress,
   onTypingComplete,
   onRegenerate,
+  onEdit,
   disabled,
 }) {
   const [copied, setCopied] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
+  const [draftText, setDraftText] = useState(message.content);
   const [visibleLength, setVisibleLength] = useState(() =>
     isTyping ? 0 : message.content.length
   );
+  const visibleLengthRef = useRef(visibleLength);
   const onProgressRef = useRef(onTypingProgress);
   const onCompleteRef = useRef(onTypingComplete);
 
@@ -108,6 +198,12 @@ export default function Message({
     const totalLength = fullText.length;
     if (totalLength === 0) {
       onCompleteRef.current?.();
+      return;
+    }
+
+    if (forceStop) {
+      const partial = fullText.slice(0, visibleLengthRef.current).trimEnd();
+      onCompleteRef.current?.(partial || 'Generation stopped.');
       return;
     }
 
@@ -130,12 +226,14 @@ export default function Message({
       const eased = 1 - Math.pow(1 - progress, 1.4);
       const nextLength = Math.floor(eased * totalLength);
 
+      visibleLengthRef.current = nextLength;
       setVisibleLength(nextLength);
       onProgressRef.current?.();
 
       if (progress < 1) {
         rafId = requestAnimationFrame(step);
       } else {
+        visibleLengthRef.current = totalLength;
         setVisibleLength(totalLength);
         onCompleteRef.current?.();
       }
@@ -143,7 +241,7 @@ export default function Message({
 
     rafId = requestAnimationFrame(step);
     return () => cancelAnimationFrame(rafId);
-  }, [isTyping, message.content]);
+  }, [isTyping, forceStop, message.content]);
 
   const displayedContent = isTyping ? message.content.slice(0, visibleLength) : message.content;
 
@@ -157,26 +255,126 @@ export default function Message({
     }
   }
 
+  function handleStartEdit() {
+    if (disabled) return;
+    setDraftText(message.content);
+    setIsEditing(true);
+  }
+
+  function handleCancelEdit() {
+    setIsEditing(false);
+    setDraftText(message.content);
+  }
+
+  function handleSaveEdit(e) {
+    e?.preventDefault();
+    const trimmed = draftText.trim();
+    if (!trimmed || disabled) return;
+    setIsEditing(false);
+    if (trimmed !== message.content) {
+      onEdit?.(trimmed);
+    }
+  }
+
+  function handleEditKeyDown(e) {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      handleSaveEdit();
+    } else if (e.key === 'Escape') {
+      handleCancelEdit();
+    }
+  }
+
   return (
     <div className={`message-row ${isUser ? 'message-user' : 'message-assistant'}`}>
-      <div
-        className={`message-avatar ${isUser ? 'avatar-user' : 'avatar-assistant'}`}
-        aria-hidden="true"
-      >
-        {isUser ? (
-          userInitials
-        ) : (
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M12 3l1.9 4.7L18.6 9.6l-4.7 1.9L12 16.2l-1.9-4.7L5.4 9.6l4.7-1.9L12 3z" />
-          </svg>
-        )}
-      </div>
-
       <div className="message-body">
-        <div className={`message-bubble ${isUser ? 'bubble-user' : 'bubble-assistant'}`}>
-          <FormattedContent content={displayedContent} />
-          {isTyping && <span className="typing-caret" aria-hidden="true" />}
-        </div>
+        {isUser && isEditing ? (
+          <form className="edit-message-box" onSubmit={handleSaveEdit}>
+            <textarea
+              value={draftText}
+              onChange={(e) => setDraftText(e.target.value)}
+              onKeyDown={handleEditKeyDown}
+              rows={Math.min(6, Math.max(2, draftText.split('\n').length))}
+              autoFocus
+              aria-label="Edit message"
+            />
+            <div className="edit-message-actions">
+              <button
+                type="button"
+                className="edit-cancel-btn"
+                onClick={handleCancelEdit}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="edit-save-btn"
+                disabled={!draftText.trim() || disabled}
+              >
+                Save &amp; Send
+              </button>
+            </div>
+          </form>
+        ) : (
+          <div className={`message-bubble ${isUser ? 'bubble-user' : 'bubble-assistant'}`}>
+            {isUser && message.image && (
+              <img
+                src={message.image}
+                alt={message.imageName || 'Uploaded attachment'}
+                className="message-image-preview"
+              />
+            )}
+            {isUser && message.file?.name && (
+              <div className="message-file-chip">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                  <polyline points="14 2 14 8 20 8" />
+                </svg>
+                <span>{message.file.name}</span>
+              </div>
+            )}
+            {displayedContent && (
+              <FormattedContent content={displayedContent} isUser={isUser} />
+            )}
+            {isTyping && <span className="typing-caret" aria-hidden="true" />}
+          </div>
+        )}
+
+        {isUser && !isEditing && (
+          <div className="user-message-actions">
+            <button
+              type="button"
+              onClick={handleCopy}
+              className="user-action-btn"
+              title={copied ? 'Copied' : 'Copy message'}
+              aria-label={copied ? 'Copied' : 'Copy message'}
+            >
+              {copied ? (
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+              ) : (
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <rect x="9" y="9" width="13" height="13" rx="2" />
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                </svg>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleStartEdit}
+              className="user-action-btn"
+              disabled={disabled}
+              title="Edit message"
+              aria-label="Edit message"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z" />
+              </svg>
+            </button>
+          </div>
+        )}
 
         {!isUser && !isTyping && (
           <div className="message-actions">

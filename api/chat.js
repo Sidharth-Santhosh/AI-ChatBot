@@ -2,9 +2,13 @@ import Groq from 'groq-sdk';
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 
-const MODEL_NAME = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
+const TEXT_MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
+const VISION_MODEL = process.env.GROQ_VISION_MODEL || 'qwen/qwen3.8-27b';
 const MAX_HISTORY_MESSAGES = 20;
 const MAX_MESSAGE_LENGTH = 4000;
+const MAX_IMAGE_DATA_URL_LENGTH = 2_500_000;
+const MAX_VISION_IMAGES_PER_REQUEST = 3;
+const MAX_FILE_TEXT_LENGTH = 12000;
 
 /**
  * Initializes Firebase Admin SDK once per serverless instance
@@ -53,34 +57,97 @@ async function verifyRequestUser(req) {
   return adminAuth.verifyIdToken(idToken);
 }
 
+function isValidImageDataUrl(value) {
+  return (
+    typeof value === 'string' &&
+    value.length <= MAX_IMAGE_DATA_URL_LENGTH &&
+    /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(value)
+  );
+}
+
 /**
  * Validates and normalizes incoming chat messages from the client.
- * Only 'user' and 'assistant' roles with non-empty string content are accepted.
+ * Supports optional image data URLs and text/code file attachments on user messages.
  */
 function sanitizeMessages(messages) {
   if (!Array.isArray(messages) || messages.length === 0) {
     return null;
   }
 
+  const recent = messages.slice(-MAX_HISTORY_MESSAGES);
   const sanitized = [];
-  for (const msg of messages.slice(-MAX_HISTORY_MESSAGES)) {
+
+  for (const msg of recent) {
     if (!msg || typeof msg !== 'object') {
       return null;
     }
     if (msg.role !== 'user' && msg.role !== 'assistant') {
       return null;
     }
-    if (typeof msg.content !== 'string') {
+
+    const rawText = typeof msg.content === 'string' ? msg.content.trim() : '';
+    if (rawText.length > MAX_MESSAGE_LENGTH) {
       return null;
     }
-    const trimmed = msg.content.trim();
-    if (!trimmed || trimmed.length > MAX_MESSAGE_LENGTH) {
+
+    const hasImage = msg.role === 'user' && Boolean(msg.image);
+    if (hasImage && !isValidImageDataUrl(msg.image)) {
       return null;
     }
-    sanitized.push({ role: msg.role, content: trimmed });
+
+    let fileSection = '';
+    if (msg.role === 'user' && msg.file && typeof msg.file === 'object') {
+      const fileName =
+        typeof msg.file.name === 'string' ? msg.file.name.trim().slice(0, 120) : 'attachment.txt';
+      const fileContent =
+        typeof msg.file.content === 'string'
+          ? msg.file.content.slice(0, MAX_FILE_TEXT_LENGTH)
+          : '';
+      if (fileContent.trim()) {
+        fileSection = `\n\n[Attached file: ${fileName}]\n\`\`\`\n${fileContent}\n\`\`\``;
+      }
+    }
+
+    if (!rawText && !hasImage && !fileSection) {
+      return null;
+    }
+
+    const combinedText = `${rawText || (hasImage ? 'Please analyze this image.' : 'Please review this attached file.')}${fileSection}`;
+
+    sanitized.push({
+      role: msg.role,
+      text: combinedText,
+      image: hasImage ? msg.image : null,
+    });
   }
 
-  return sanitized;
+  // Keep at most the 3 newest images to satisfy Groq vision limits
+  let imagesKept = 0;
+  for (let i = sanitized.length - 1; i >= 0; i -= 1) {
+    if (sanitized[i].image) {
+      if (imagesKept < MAX_VISION_IMAGES_PER_REQUEST) {
+        imagesKept += 1;
+      } else {
+        sanitized[i].image = null;
+      }
+    }
+  }
+
+  const usesVision = imagesKept > 0;
+  const formatted = sanitized.map((item) => {
+    if (item.image) {
+      return {
+        role: item.role,
+        content: [
+          { type: 'text', text: item.text },
+          { type: 'image_url', image_url: { url: item.image } },
+        ],
+      };
+    }
+    return { role: item.role, content: item.text };
+  });
+
+  return { formatted, usesVision };
 }
 
 export default async function handler(req, res) {
@@ -108,26 +175,26 @@ export default async function handler(req, res) {
   }
 
   // 3. Validate user messages
-  const sanitizedMessages = sanitizeMessages(req.body?.messages);
-  if (!sanitizedMessages) {
+  const parsed = sanitizeMessages(req.body?.messages);
+  if (!parsed) {
     return res.status(400).json({
-      error: 'Invalid request. "messages" must be a non-empty array of { role, content } objects.',
+      error: 'Invalid request. "messages" must be a non-empty array of valid message objects.',
     });
   }
 
-  // 4. Call Groq AI
+  // 4. Call Groq AI (automatically switch to vision model if images are present)
   try {
     const groq = new Groq({ apiKey });
 
     const completion = await groq.chat.completions.create({
-      model: MODEL_NAME,
+      model: parsed.usesVision ? VISION_MODEL : TEXT_MODEL,
       messages: [
         {
           role: 'system',
           content:
             'You are LEO AI, a helpful, clear, and friendly AI assistant. Your name is LEO AI. When asked your name or identity, introduce yourself as LEO AI.',
         },
-        ...sanitizedMessages,
+        ...parsed.formatted,
       ],
       temperature: 0.7,
       max_tokens: 1024,
