@@ -202,4 +202,4 @@ Open `http://localhost:5173` in your browser.
 ## Project Links
 
 - **GitHub Repository:** [https://github.com/Sidharth-Santhosh/AI-ChatBot](https://github.com/Sidharth-Santhosh/AI-ChatBot)
-- **Live Deployment (Vercel):** *Add your Vercel URL here after deployment*
+- **Live Deployment (Vercel):** [https://ai-chat-bot-kappa.vercel.app](https://ai-chat-bot-kappa.vercel.app)
