@@ -1,0 +1,45 @@
+/**
+ * Sends the current conversation history to the protected /api/chat endpoint.
+ * Attaches the user's Firebase ID token so the backend can verify authentication.
+ */
+export async function sendChatMessage({ messages, idToken }) {
+  if (!idToken) {
+    throw new Error('Authentication required. Please log in again.');
+  }
+
+  let response;
+  try {
+    response = await fetch('/api/chat', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({
+        messages: messages.map((msg) => ({
+          role: msg.role,
+          content: msg.content,
+        })),
+      }),
+    });
+  } catch {
+    throw new Error('Network error. Please check your internet connection and try again.');
+  }
+
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {
+    data = null;
+  }
+
+  if (!response.ok) {
+    throw new Error(data?.error || `Request failed with status ${response.status}.`);
+  }
+
+  if (!data?.reply) {
+    throw new Error('No response received from the AI assistant.');
+  }
+
+  return data.reply;
+}
