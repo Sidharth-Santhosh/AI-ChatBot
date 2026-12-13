@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 /**
  * Splits a text segment by inline `code` and **bold** tokens into React nodes.
@@ -81,11 +81,71 @@ export default function Message({
   message,
   userInitials,
   isLastAssistant,
+  isTyping,
+  onTypingProgress,
+  onTypingComplete,
   onRegenerate,
   disabled,
 }) {
   const [copied, setCopied] = useState(false);
+  const [visibleLength, setVisibleLength] = useState(() =>
+    isTyping ? 0 : message.content.length
+  );
+  const onProgressRef = useRef(onTypingProgress);
+  const onCompleteRef = useRef(onTypingComplete);
+
+  useEffect(() => {
+    onProgressRef.current = onTypingProgress;
+    onCompleteRef.current = onTypingComplete;
+  }, [onTypingProgress, onTypingComplete]);
+
   const isUser = message.role === 'user';
+
+  useEffect(() => {
+    if (!isTyping) return;
+
+    const fullText = message.content;
+    const totalLength = fullText.length;
+    if (totalLength === 0) {
+      onCompleteRef.current?.();
+      return;
+    }
+
+    const prefersReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReducedMotion) {
+      onCompleteRef.current?.();
+      return;
+    }
+
+    // Fast, butter-smooth duration scaled by message length (between 260ms and 1800ms)
+    const duration = Math.min(1800, Math.max(260, totalLength * 11));
+    let startTime = null;
+    let rafId = 0;
+
+    function step(timestamp) {
+      if (startTime === null) startTime = timestamp;
+      const elapsed = timestamp - startTime;
+      const progress = Math.min(1, elapsed / duration);
+      // Slight ease-out curve so the reveal feels natural and fluid
+      const eased = 1 - Math.pow(1 - progress, 1.4);
+      const nextLength = Math.floor(eased * totalLength);
+
+      setVisibleLength(nextLength);
+      onProgressRef.current?.();
+
+      if (progress < 1) {
+        rafId = requestAnimationFrame(step);
+      } else {
+        setVisibleLength(totalLength);
+        onCompleteRef.current?.();
+      }
+    }
+
+    rafId = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafId);
+  }, [isTyping, message.content]);
+
+  const displayedContent = isTyping ? message.content.slice(0, visibleLength) : message.content;
 
   async function handleCopy() {
     try {
@@ -93,7 +153,7 @@ export default function Message({
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch {
-      // Clipboard may be unavailable
+      // Clipboard may be unavailable in non-HTTPS contexts
     }
   }
 
@@ -114,10 +174,11 @@ export default function Message({
 
       <div className="message-body">
         <div className={`message-bubble ${isUser ? 'bubble-user' : 'bubble-assistant'}`}>
-          <FormattedContent content={message.content} />
+          <FormattedContent content={displayedContent} />
+          {isTyping && <span className="typing-caret" aria-hidden="true" />}
         </div>
 
-        {!isUser && (
+        {!isUser && !isTyping && (
           <div className="message-actions">
             <button
               type="button"

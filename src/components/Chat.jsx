@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { sendChatMessage } from '../services/chatService';
 import Message from './Message';
@@ -113,6 +113,7 @@ export default function Chat({ theme, onToggleTheme }) {
   const [activeChatId, setActiveChatId] = useState(() => chats[0].id);
   const [input, setInput] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
+  const [typingMessageId, setTypingMessageId] = useState(null);
   const [error, setError] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
@@ -136,8 +137,13 @@ export default function Chat({ theme, onToggleTheme }) {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [activeChat?.messages.length, isGenerating]);
 
+  const scrollToBottom = useCallback(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' });
+  }, []);
+
   function handleNewChat() {
     setError('');
+    setTypingMessageId(null);
     setSidebarOpen(false);
     if (activeChat && activeChat.messages.length === 0) {
       textareaRef.current?.focus();
@@ -151,6 +157,7 @@ export default function Chat({ theme, onToggleTheme }) {
 
   function handleSelectChat(chatId) {
     setActiveChatId(chatId);
+    setTypingMessageId(null);
     setError('');
     setSidebarOpen(false);
   }
@@ -175,6 +182,7 @@ export default function Chat({ theme, onToggleTheme }) {
   function handleClearChat() {
     if (!activeChat || isGenerating) return;
     setError('');
+    setTypingMessageId(null);
     setChats((prev) =>
       prev.map((chat) =>
         chat.id === activeChat.id ? { ...chat, title: 'New Chat', messages: [] } : chat
@@ -199,6 +207,7 @@ export default function Chat({ theme, onToggleTheme }) {
         content: reply,
       };
 
+      setTypingMessageId(assistantMessage.id);
       setChats((prev) =>
         prev.map((chat) =>
           chat.id === targetChatId
@@ -364,8 +373,13 @@ export default function Chat({ theme, onToggleTheme }) {
                   message={msg}
                   userInitials={userInitials}
                   isLastAssistant={index === lastAssistantIndex}
+                  isTyping={msg.id === typingMessageId}
+                  onTypingProgress={scrollToBottom}
+                  onTypingComplete={() =>
+                    setTypingMessageId((curr) => (curr === msg.id ? null : curr))
+                  }
                   onRegenerate={handleRegenerate}
-                  disabled={isGenerating}
+                  disabled={isGenerating || Boolean(typingMessageId)}
                 />
               ))}
 
