@@ -186,13 +186,24 @@ export default async function handler(req, res) {
   try {
     const groq = new Groq({ apiKey });
 
+    const rawDateTime =
+      typeof req.body?.clientTime?.dateTime === 'string'
+        ? req.body.clientTime.dateTime.trim().slice(0, 100)
+        : new Date().toUTCString();
+    const rawTimeZone =
+      typeof req.body?.clientTime?.timeZone === 'string'
+        ? req.body.clientTime.timeZone.trim().slice(0, 80)
+        : 'UTC';
+
     const completion = await groq.chat.completions.create({
       model: parsed.usesVision ? VISION_MODEL : TEXT_MODEL,
       messages: [
         {
           role: 'system',
           content:
-            'You are LEO AI, a helpful, clear, and friendly AI assistant. Your name is LEO AI. When asked your name or identity, introduce yourself as LEO AI.',
+            `You are LEO AI, a helpful, clear, and friendly AI assistant. Your name is LEO AI. When asked your name or identity, introduce yourself as LEO AI. ` +
+            `The user's current local date and time is ${rawDateTime} (${rawTimeZone}). Use this when asked about the current time, day, or date. ` +
+            `For math and calculations, write clean plain text with Unicode symbols (such as ×, ÷, ², ³, √, ±, ≈, ≤, ≥, π) and normal numbers (like 5,184) instead of LaTeX delimiters like \\( \\), \\[ \\], or {,}.`,
         },
         ...parsed.formatted,
       ],

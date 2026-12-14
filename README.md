@@ -11,11 +11,12 @@ A responsive, full-stack AI chatbot web application built with **React**, **Vite
 - **Secure AI Backend:** Vercel Serverless Function (`/api/chat`) verifies the user's Firebase ID token before calling Groq—keeping `GROQ_API_KEY` and Firebase Admin credentials strictly on the server.
 - **Conversation Context:** Sends active session history to Groq so LEO AI remembers earlier messages in the conversation.
 - **Modern Chat Dashboard:**
-  - Collapsible sidebar with **New Chat**, live conversation search, session chat history, user profile, and logout.
-  - Starter prompt cards on the welcome screen.
-  - Syntax-styled code blocks with **Copy code**, message **Copy**, and **Regenerate** response actions.
-  - Animated **"LEO is thinking..."** loading indicator and friendly error banner with **Retry**.
-  - **Light Mode** (crisp black & cobalt-blue) and **Dark Mode** toggle.
+  - Collapsible sidebar with **New Chat**, persistent per-user chat history (`localStorage`), delete chat, user profile, and highlighted **Log out** button.
+  - Starter prompt cards on the welcome screen with the official **LEO AI** dark & light logos.
+  - **Multimodal Attachments:** Upload images, take live photos with your camera, attach code/text files, paste screenshots, or drag-and-drop onto the composer (powered by Groq Vision `qwen/qwen3.8-27b`).
+  - Smooth 60fps typing animation with **Stop Generation**, **Copy**, **Regenerate**, inline user **Message Editing**, floating **Scroll-to-Bottom (`↓`)**, and clean math/markdown/code-block formatting.
+  - Real-time local date & time awareness so LEO AI can answer time/date questions accurately.
+  - **Pure-Black Dark Mode** and **Light Mode** (crisp black & cobalt-blue) toggle.
   - Fully responsive layout for desktop and mobile devices.
 
 ---
@@ -28,7 +29,7 @@ A responsive, full-stack AI chatbot web application built with **React**, **Vite
 | **Authentication** | Firebase Authentication (Email & Password) |
 | **Backend** | Vercel Serverless Functions (Node.js, ESM) |
 | **Token Verification** | Firebase Admin SDK (`firebase-admin`) |
-| **AI Integration** | Groq SDK (`groq-sdk`) using `openai/gpt-oss-120b` |
+| **AI Integration** | Groq SDK (`groq-sdk`) using `openai/gpt-oss-120b` (text) & `qwen/qwen3.8-27b` (vision) |
 | **Version Control** | Git & GitHub |
 | **Deployment** | Vercel |
 
@@ -76,26 +77,32 @@ AI-ChatBot/
 ├── api/
 │   └── chat.js                 # Protected Vercel Serverless Function (Firebase Admin + Groq)
 ├── public/
-│   └── favicon.svg             # LEO AI browser icon
+│   ├── leo-icon.png            # LEO AI square favicon & navbar icon
+│   ├── leo-logo-light.png      # Official LEO AI logo (light theme)
+│   └── leo-logo.png            # Official LEO AI logo (dark theme)
 ├── scripts/
 │   └── test-groq.mjs           # Standalone local test script for /api/chat
 ├── src/
 │   ├── components/
-│   │   ├── Chat.jsx            # Main chat dashboard, context, loading & error handling
+│   │   ├── CameraModal.jsx     # Live webcam/phone camera capture modal
+│   │   ├── Chat.jsx            # Main chat dashboard, context, attachments & controls
+│   │   ├── LeoLogo.jsx         # Theme-aware official LEO AI logo component
 │   │   ├── Login.jsx           # Email/password login page
-│   │   ├── Message.jsx         # Message bubble, code blocks, Copy & Regenerate actions
+│   │   ├── Message.jsx         # Markdown/math/code formatting, Copy, Edit & Regenerate
 │   │   ├── Navbar.jsx          # Top navigation bar, theme toggle & Clear chat
-│   │   ├── Sidebar.jsx         # New Chat, conversation search, profile & Logout
+│   │   ├── Sidebar.jsx         # New Chat, recent chats, profile & Logout
 │   │   └── Signup.jsx          # User registration page
 │   ├── context/
 │   │   └── AuthContext.jsx     # Global Firebase auth state & ID token helper
 │   ├── firebase/
 │   │   └── config.js           # Frontend Firebase client initialization
 │   ├── services/
-│   │   └── chatService.js      # Fetch wrapper for /api/chat
+│   │   └── chatService.js      # Fetch wrapper for /api/chat with AbortController
+│   ├── utils/
+│   │   └── fileHelpers.js      # Client-side image compression & text file reader
 │   ├── App.jsx                 # Routes, ProtectedRoute, PublicRoute & theme init
 │   ├── main.jsx                # React root with BrowserRouter & AuthProvider
-│   └── style.css               # Dark & Light themes + responsive styles
+│   └── style.css               # Pure-black dark & light themes + responsive styles
 ├── .env.example                # Safe template of required environment variables
 ├── .gitignore                  # Ignores node_modules, dist, .env, and .env.local
 ├── index.html                  # HTML entry file

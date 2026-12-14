@@ -17,6 +17,18 @@ export async function sendChatMessage({ messages, idToken, signal }) {
         Authorization: `Bearer ${idToken}`,
       },
       body: JSON.stringify({
+        clientTime: {
+          dateTime: new Date().toLocaleString('en-US', {
+            weekday: 'long',
+            year: 'numeric',
+            month: 'long',
+            day: 'numeric',
+            hour: 'numeric',
+            minute: '2-digit',
+            second: '2-digit',
+          }),
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+        },
         messages: messages.map((msg) => ({
           role: msg.role,
           content: msg.content,

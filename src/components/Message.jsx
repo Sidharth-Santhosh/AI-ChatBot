@@ -1,5 +1,62 @@
 import { useEffect, useRef, useState } from 'react';
 
+const SUPERSCRIPTS = {
+  '0': '⁰',
+  '1': '¹',
+  '2': '²',
+  '3': '³',
+  '4': '⁴',
+  '5': '⁵',
+  '6': '⁶',
+  '7': '⁷',
+  '8': '⁸',
+  '9': '⁹',
+  n: 'ⁿ',
+  i: 'ⁱ',
+};
+
+/**
+ * Converts common LaTeX math notation (e.g. \(72^2 = 72 \times 72 = 5{,}184\))
+ * into clean, human-readable Unicode math when not inside code blocks.
+ */
+function formatReadableMath(text) {
+  if (!text.includes('\\') && !text.includes('^') && !text.includes('{,}')) {
+    return text;
+  }
+
+  let out = text
+    .replace(/\\\[\s*/g, '')
+    .replace(/\s*\\\]/g, '')
+    .replace(/\\\(\s*/g, '')
+    .replace(/\s*\\\)/g, '')
+    .replace(/\{,\}/g, ',')
+    .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '($1 / $2)')
+    .replace(/\\sqrt\{([^{}]+)\}/g, '√($1)')
+    .replace(/\\times/g, '×')
+    .replace(/\\div/g, '÷')
+    .replace(/\\cdot/g, '·')
+    .replace(/\\pm/g, '±')
+    .replace(/\\neq/g, '≠')
+    .replace(/\\leq/g, '≤')
+    .replace(/\\geq/g, '≥')
+    .replace(/\\approx/g, '≈')
+    .replace(/\\infty/g, '∞')
+    .replace(/\\pi/g, 'π')
+    .replace(/\\theta/g, 'θ')
+    .replace(/\\rightarrow/g, '→')
+    .replace(/\\leftarrow/g, '←')
+    .replace(/\\text\{([^{}]+)\}/g, '$1')
+    .replace(/\^\{([0-9ni]+)\}/g, (_, exp) =>
+      exp
+        .split('')
+        .map((ch) => SUPERSCRIPTS[ch] || ch)
+        .join('')
+    )
+    .replace(/\^([0-9ni])/g, (_, ch) => SUPERSCRIPTS[ch] || `^${ch}`);
+
+  return out;
+}
+
 /**
  * Splits a text segment by inline `code` and **bold** tokens into React nodes.
  */
@@ -14,9 +71,13 @@ function renderInlineFormatting(text, keyPrefix) {
       );
     }
     if (part.startsWith('**') && part.endsWith('**') && part.length >= 4) {
-      return <strong key={`${keyPrefix}-bold-${idx}`}>{part.slice(2, -2)}</strong>;
+      return (
+        <strong key={`${keyPrefix}-bold-${idx}`}>
+          {formatReadableMath(part.slice(2, -2))}
+        </strong>
+      );
     }
-    return <span key={`${keyPrefix}-text-${idx}`}>{part}</span>;
+    return <span key={`${keyPrefix}-text-${idx}`}>{formatReadableMath(part)}</span>;
   });
 }
 
